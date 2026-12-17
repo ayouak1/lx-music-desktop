@@ -1,0 +1,48 @@
+name: Build Windows
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+env:
+  IS_CI: 'true'
+
+jobs:
+  Windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v6
+
+      - name: Get npm cache directory
+        shell: pwsh
+        run: echo "NPM_CACHE=$(npm config get cache)" >> $env:GITHUB_ENV
+
+      - name: Setup Node Env
+        env:
+          NPM_CACHE: ${{ env.NPM_CACHE }}
+        uses: ./.github/actions/setup
+
+      - name: Build src code
+        run: |
+          git status --porcelain
+          npm run build
+
+      - name: Build Package Setup x64
+        run: npm run pack:win:setup:x64
+      - name: Upload Artifact Setup x64
+        uses: actions/upload-artifact@v7
+        with:
+          name: lx-music-desktop-x64-Setup
+          path: build/*-x64-Setup.exe
+
+      - name: Build Package 7z x64
+        run: npm run pack:win:7z:x64
+      - name: Upload Artifact 7z x64
+        uses: actions/upload-artifact@v7
+        with:
+          name: lx-music-desktop-win_x64-green
+          path: build/*win_x64-green.7z
