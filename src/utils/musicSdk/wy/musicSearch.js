@@ -35,15 +35,16 @@ export default {
       const types = []
       const _types = {}
       let size
+      const privilege = item.privilege || {}
 
-      if (item.privilege.maxBrLevel == 'hires') {
+      if (privilege.maxBrLevel == 'hires') {
         size = item.hr ? sizeFormate(item.hr.size) : null
         types.push({ type: 'flac24bit', size })
         _types.flac24bit = {
           size,
         }
       }
-      switch (item.privilege.maxbr) {
+      switch (privilege.maxbr) {
         case 999000:
           size = item.sq ? sizeFormate(item.sq.size) : null
           types.push({ type: 'flac', size })
@@ -68,14 +69,14 @@ export default {
       types.reverse()
 
       return {
-        singer: this.getSinger(item.ar),
+        singer: this.getSinger(item.ar || []),
         name: item.name,
-        albumName: item.al.name,
-        albumId: item.al.id,
+        albumName: item.al?.name || '',
+        albumId: item.al?.id || '',
         source: 'wy',
-        interval: formatPlayTime(item.dt / 1000),
+        interval: formatPlayTime((item.dt || 0) / 1000),
         songmid: item.id,
-        img: item.al.picUrl,
+        img: item.al?.picUrl || '',
         lrc: null,
         types,
         _types,
@@ -89,12 +90,13 @@ export default {
     return this.musicSearch(str, page, limit).then(result => {
       // console.log(result)
       if (!result || result.code !== 200) return this.search(str, page, limit, retryNum)
-      let list = this.handleResult(result.data.resources || [])
+      const rawSongs = result.result?.songs || result.data?.resources || []
+      let list = this.handleResult(rawSongs)
       // console.log(list)
 
       if (list == null) return this.search(str, page, limit, retryNum)
 
-      this.total = result.data.totalCount || 0
+      this.total = result.result?.songCount || result.data?.totalCount || 0
       this.page = page
       this.allPage = Math.ceil(this.total / this.limit)
 
