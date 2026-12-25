@@ -1,0 +1,66 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches:
+      - ios
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build iOS unsigned IPA
+    runs-on: macos-15
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Pod install (disable Flipper)
+        working-directory: ios
+        env:
+          NO_FLIPPER: '1'
+        run: pod install
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
+
+      - name: Build lxcore staticlib (iOS)
+        run: bash rust/build-ios-libs.sh
+
+      - name: Build unsigned iOS app
+        working-directory: ios
+        run: >
+          xcodebuild
+          -workspace LxMusicMobile.xcworkspace
+          -scheme LxMusicMobile
+          -configuration Release
+          -sdk iphoneos
+          -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO
+          COMPILER_INDEX_STORE_ENABLE=NO
+          build
+
+      - name: Package IPA
+        run: |
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_ENV
+          cd ios/build/Build/Products/Release-iphoneos
+          mkdir -p Payload
+          cp -r LxMusicMobile.app Payload/
+          zip -qry "lx-music-mobile-v${PACKAGE_VERSION}-ios-fx-unsigned.ipa" Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lx-music-ios-fx-unsigned-ipa
+          path: ios/build/Build/Products/Release-iphoneos/lx-music-mobile-v*-unsigned.ipa
