@@ -22,7 +22,7 @@
 		E105A00300000000000000A1 /* UserApiModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00300000000000000B2 /* UserApiModule.m */; };
 		E105A00300000000000000A2 /* user-api-preload.js in Resources */ = {isa = PBXBuildFile; fileRef = E105A00300000000000000B3 /* user-api-preload.js */; };
 		E105A00400000000000000A1 /* CacheModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00400000000000000B2 /* CacheModule.m */; };
-		E105A00500000000000000A1 /* AudioEffectModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00500000000000000B2 /* AudioEffectModule.m */; };
+		E105A09900000000000000A1 /* AudioEffectModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A09900000000000000B2 /* AudioEffectModule.m */; };
 		E105A00500000000000000A1 /* GzipModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00500000000000000B2 /* GzipModule.m */; };
 		E105A00800000000000000A1 /* LxLibraryModule.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00800000000000000B2 /* LxLibraryModule.m */; };
 		E105A00900000000000000A1 /* LxLibraryStore.m in Sources */ = {isa = PBXBuildFile; fileRef = E105A00900000000000000B2 /* LxLibraryStore.m */; };
@@ -64,8 +64,8 @@
 		E105A00300000000000000B3 /* user-api-preload.js */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.javascript; name = "user-api-preload.js"; path = "../assets/script/user-api-preload.js"; sourceTree = "<group>"; };
 		E105A00400000000000000B1 /* CacheModule.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CacheModule.h; path = LxMusicMobile/Modules/CacheModule.h; sourceTree = "<group>"; };
 		E105A00400000000000000B2 /* CacheModule.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = CacheModule.m; path = LxMusicMobile/Modules/CacheModule.m; sourceTree = "<group>"; };
-		E105A00500000000000000B1 /* AudioEffectModule.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AudioEffectModule.h; path = LxMusicMobile/Modules/AudioEffectModule.h; sourceTree = "<group>"; };
-		E105A00500000000000000B2 /* AudioEffectModule.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = AudioEffectModule.m; path = LxMusicMobile/Modules/AudioEffectModule.m; sourceTree = "<group>"; };
+		E105A09900000000000000B1 /* AudioEffectModule.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = AudioEffectModule.h; path = LxMusicMobile/Modules/AudioEffectModule.h; sourceTree = "<group>"; };
+		E105A09900000000000000B2 /* AudioEffectModule.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = AudioEffectModule.m; path = LxMusicMobile/Modules/AudioEffectModule.m; sourceTree = "<group>"; };
 		E105A00500000000000000B1 /* GzipModule.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = GzipModule.h; path = LxMusicMobile/Modules/GzipModule.h; sourceTree = "<group>"; };
 		E105A00500000000000000B2 /* GzipModule.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = GzipModule.m; path = LxMusicMobile/Modules/GzipModule.m; sourceTree = "<group>"; };
 		E105A00600000000000000B1 /* LxDownloadManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LxDownloadManager.h; path = LxMusicMobile/Modules/LxDownloadManager.h; sourceTree = "<group>"; };
@@ -153,8 +153,8 @@
 				E105A00300000000000000B2 /* UserApiModule.m */,
 				E105A00400000000000000B1 /* CacheModule.h */,
 				E105A00400000000000000B2 /* CacheModule.m */,
-				E105A00500000000000000B1 /* AudioEffectModule.h */,
-				E105A00500000000000000B2 /* AudioEffectModule.m */,
+				E105A09900000000000000B1 /* AudioEffectModule.h */,
+				E105A09900000000000000B2 /* AudioEffectModule.m */,
 				E105A00500000000000000B1 /* GzipModule.h */,
 				E105A00500000000000000B2 /* GzipModule.m */,
 				E105A00600000000000000B1 /* LxDownloadManager.h */,
@@ -487,7 +487,7 @@
 				E105A00200000000000000A1 /* CryptoModule.m in Sources */,
 				E105A00300000000000000A1 /* UserApiModule.m in Sources */,
 				E105A00400000000000000A1 /* CacheModule.m in Sources */,
-				E105A00500000000000000A1 /* AudioEffectModule.m in Sources */,
+				E105A09900000000000000A1 /* AudioEffectModule.m in Sources */,
 				E105A00500000000000000A1 /* GzipModule.m in Sources */,
 				E105A00600000000000000A1 /* LxDownloadManager.m in Sources */,
 				E105A00700000000000000A1 /* DownloadModule.m in Sources */,
