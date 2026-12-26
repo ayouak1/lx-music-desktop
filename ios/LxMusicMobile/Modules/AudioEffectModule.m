@@ -18,6 +18,11 @@ typedef NS_ENUM(int, LxEffectMode) {
 };
 
 static atomic_int g_effectMode = LxEffectOff;
+static atomic_int g_tapAttachedCount = 0;
+static atomic_int g_tapPreparedCount = 0;
+static atomic_long g_tapProcessCount = 0;
+static atomic_int g_lastSampleRate = 0;
+static atomic_int g_lastTapStatus = 0;
 static const void *kLxTapAttachedKey = &kLxTapAttachedKey;
 
 #define HAAS_BUF_SIZE 256
@@ -204,6 +209,8 @@ static void tapPrepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const
   if (!ctx || !processingFormat) return;
   ctx->sampleRate = processingFormat->mSampleRate > 0 ? processingFormat->mSampleRate : 44100.0;
   ctx->channels = processingFormat->mChannelsPerFrame > 0 ? processingFormat->mChannelsPerFrame : 2;
+  atomic_fetch_add(&g_tapPreparedCount, 1);
+  atomic_store(&g_lastSampleRate, (int)ctx->sampleRate);
   initLowShelf(&ctx->bassShelf, ctx->sampleRate, 110.0, 6.5);
   initPeaking(&ctx->vocalPeak, ctx->sampleRate, 2200.0, 1.1, 4.5);
   initHighPass(&ctx->highPass, ctx->sampleRate, 115.0, 0.707);
@@ -233,6 +240,8 @@ static void tapProcess(
   LxDspContext *ctx = (LxDspContext *)MTAudioProcessingTapGetStorage(tap);
   if (!ctx) return;
 
+  atomic_fetch_add(&g_tapProcessCount, 1);
+
   CMItemCount frames = numberFramesOut && *numberFramesOut > 0 ? *numberFramesOut : numberFrames;
   if (bufferListInOut->mNumberBuffers >= 2) {
     // Non-interleaved stereo
@@ -253,54 +262,97 @@ static void tapProcess(
   }
 }
 
+static void applyTapToPlayerItemWithTrack(AVPlayerItem *item, AVAssetTrack *track) {
+  if (!item || !track) return;
+  MTAudioProcessingTapCallbacks callbacks;
+  callbacks.version = kMTAudioProcessingTapCallbacksVersion_0;
+  callbacks.clientInfo = NULL;
+  callbacks.init = tapInit;
+  callbacks.finalize = tapFinalize;
+  callbacks.prepare = tapPrepare;
+  callbacks.unprepare = tapUnprepare;
+  callbacks.process = tapProcess;
+
+  MTAudioProcessingTapRef tap = NULL;
+  OSStatus st = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap);
+  atomic_store(&g_lastTapStatus, (int)st);
+  if (st != noErr || !tap) return;
+
+  AVMutableAudioMixInputParameters *params = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+  params.audioTapProcessor = tap;
+  CFRelease(tap);
+
+  AVMutableAudioMix *audioMix = [AVMutableAudioMix audioMix];
+  audioMix.inputParameters = @[params];
+
+  if ([NSThread isMainThread]) {
+    item.audioMix = audioMix;
+  } else {
+    __weak AVPlayerItem *weakItem = item;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      AVPlayerItem *mainItem = weakItem;
+      if (mainItem) mainItem.audioMix = audioMix;
+    });
+  }
+  atomic_fetch_add(&g_tapAttachedCount, 1);
+}
+
+static AVAssetTrack *findAudioTrackForItem(AVPlayerItem *item) {
+  if (!item) return nil;
+  for (AVPlayerItemTrack *pt in item.tracks) {
+    if ([pt.assetTrack.mediaType isEqualToString:AVMediaTypeAudio]) {
+      return pt.assetTrack;
+    }
+  }
+  if (item.asset) {
+    return [item.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+  }
+  return nil;
+}
+
 static void attachAudioTapToItem(AVPlayerItem *item) {
   if (!item || objc_getAssociatedObject(item, kLxTapAttachedKey)) return;
   objc_setAssociatedObject(item, kLxTapAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
   AVAsset *asset = item.asset;
   if (!asset) return;
+
+  if ([asset statusOfValueForKey:@"tracks" error:nil] == AVKeyValueStatusLoaded) {
+    AVAssetTrack *track = findAudioTrackForItem(item);
+    if (track) {
+      applyTapToPlayerItemWithTrack(item, track);
+      return;
+    }
+  }
+
   __weak AVPlayerItem *weakItem = item;
   [asset loadValuesAsynchronouslyForKeys:@[@"tracks"] completionHandler:^{
     AVPlayerItem *strongItem = weakItem;
     if (!strongItem) return;
     NSError *err = nil;
-    if ([asset statusOfValueForKey:@"tracks" error:&err] != AVKeyValueStatusLoaded) return;
-    NSArray<AVAssetTrack *> *audioTracks = [asset tracksWithMediaType:AVMediaTypeAudio];
-    AVAssetTrack *track = audioTracks.firstObject;
-    if (!track) return;
-
-    MTAudioProcessingTapCallbacks callbacks;
-    callbacks.version = kMTAudioProcessingTapCallbacksVersion_0;
-    callbacks.clientInfo = NULL;
-    callbacks.init = tapInit;
-    callbacks.finalize = tapFinalize;
-    callbacks.prepare = tapPrepare;
-    callbacks.unprepare = tapUnprepare;
-    callbacks.process = tapProcess;
-
-    MTAudioProcessingTapRef tap = NULL;
-    OSStatus st = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap);
-    if (st != noErr || !tap) return;
-
-    AVMutableAudioMixInputParameters *params = [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
-    params.audioTapProcessor = tap;
-    CFRelease(tap);
-
-    AVMutableAudioMix *audioMix = [AVMutableAudioMix audioMix];
-    audioMix.inputParameters = @[params];
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-      AVPlayerItem *mainItem = weakItem;
-      if (mainItem) mainItem.audioMix = audioMix;
-    });
+    if ([asset statusOfValueForKey:@"tracks" error:&err] != AVKeyValueStatusLoaded) {
+      atomic_store(&g_lastTapStatus, -9001);
+      return;
+    }
+    AVAssetTrack *track = findAudioTrackForItem(strongItem);
+    if (!track) {
+      atomic_store(&g_lastTapStatus, -9002);
+      return;
+    }
+    applyTapToPlayerItemWithTrack(strongItem, track);
   }];
 }
 
-@implementation AVPlayer (LxAudioEffectTap)
+@implementation AVPlayerItem (LxAudioEffectTapItem)
 
 + (void)load {
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
+    Class itemCls = [AVPlayerItem class];
+    Method im1 = class_getInstanceMethod(itemCls, @selector(initWithAsset:automaticallyLoadedAssetKeys:));
+    Method im2 = class_getInstanceMethod(itemCls, @selector(lx_initWithAsset:automaticallyLoadedAssetKeys:));
+    if (im1 && im2) method_exchangeImplementations(im1, im2);
+
     Class cls = [AVPlayer class];
     Method m1 = class_getInstanceMethod(cls, @selector(replaceCurrentItemWithPlayerItem:));
     Method m2 = class_getInstanceMethod(cls, @selector(lx_replaceCurrentItemWithPlayerItem:));
@@ -309,18 +361,41 @@ static void attachAudioTapToItem(AVPlayerItem *item) {
     Method i1 = class_getInstanceMethod(cls, @selector(initWithPlayerItem:));
     Method i2 = class_getInstanceMethod(cls, @selector(lx_initWithPlayerItem:));
     if (i1 && i2) method_exchangeImplementations(i1, i2);
+
+    Class qCls = [AVQueuePlayer class];
+    Method q1 = class_getInstanceMethod(qCls, @selector(insertItem:afterItem:));
+    Method q2 = class_getInstanceMethod(qCls, @selector(lx_insertItem:afterItem:));
+    if (q1 && q2) method_exchangeImplementations(q1, q2);
   });
 }
 
-- (instancetype)lx_initWithPlayerItem:(AVPlayerItem *)item {
-  id instance = [self lx_initWithPlayerItem:item];
-  if (item) attachAudioTapToItem(item);
+- (instancetype)lx_initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray<NSString *> *)keys {
+  id instance = [self lx_initWithAsset:asset automaticallyLoadedAssetKeys:keys];
+  if (instance) attachAudioTapToItem(instance);
   return instance;
+}
+
+@end
+
+@implementation AVPlayer (LxAudioEffectTap)
+
+- (instancetype)lx_initWithPlayerItem:(AVPlayerItem *)item {
+  if (item) attachAudioTapToItem(item);
+  return [self lx_initWithPlayerItem:item];
 }
 
 - (void)lx_replaceCurrentItemWithPlayerItem:(AVPlayerItem *)item {
   if (item) attachAudioTapToItem(item);
   [self lx_replaceCurrentItemWithPlayerItem:item];
+}
+
+@end
+
+@implementation AVQueuePlayer (LxAudioEffectTapQueue)
+
+- (void)lx_insertItem:(AVPlayerItem *)item afterItem:(AVPlayerItem *)afterItem {
+  if (item) attachAudioTapToItem(item);
+  [self lx_insertItem:item afterItem:afterItem];
 }
 
 @end
@@ -345,6 +420,19 @@ RCT_EXPORT_METHOD(setAudioEffectMode:(NSString *)mode
   else if ([mode isEqualToString:@"live"]) m = LxEffectLive;
   atomic_store(&g_effectMode, (int)m);
   if (resolve) resolve(@(YES));
+}
+
+RCT_EXPORT_METHOD(getDiagnostics:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  if (!resolve) return;
+  resolve(@{
+    @"mode": @(atomic_load(&g_effectMode)),
+    @"tapAttached": @(atomic_load(&g_tapAttachedCount)),
+    @"tapPrepared": @(atomic_load(&g_tapPreparedCount)),
+    @"processCount": @(atomic_load(&g_tapProcessCount)),
+    @"sampleRate": @(atomic_load(&g_lastSampleRate)),
+    @"lastStatus": @(atomic_load(&g_lastTapStatus)),
+  });
 }
 
 @end

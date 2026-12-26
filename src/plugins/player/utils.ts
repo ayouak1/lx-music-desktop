@@ -185,6 +185,20 @@ export const setAudioEffectMode = async(mode: string) => {
       NativeModules.TrackPlayerModule?.setAudioEffectMode?.(mode))
   } catch {}
 }
+export const getAudioEffectDiagnostics = async(): Promise<{
+  mode: number
+  tapAttached: number
+  tapPrepared: number
+  processCount: number
+  sampleRate: number
+  lastStatus: number
+} | null> => {
+  try {
+    return await NativeModules.AudioEffectModule?.getDiagnostics?.() ?? null
+  } catch {
+    return null
+  }
+}
 export interface NowPlayingTitles {
   title?: string
   artist?: string
