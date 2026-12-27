@@ -1,5 +1,6 @@
 import { updateSetting } from '@/core/common'
 import { useI18n } from '@/lang'
+import { setMixWithOthers } from '@/plugins/player/utils'
 import { createStyle, toast } from '@/utils/tools'
 import { memo } from 'react'
 import { View } from 'react-native'
@@ -13,6 +14,7 @@ export default memo(() => {
   const isHandleAudioFocus = useSettingValue('player.isHandleAudioFocus')
   const setHandleAudioFocus = (isHandleAudioFocus: boolean) => {
     updateSetting({ 'player.isHandleAudioFocus': isHandleAudioFocus })
+    void setMixWithOthers(!isHandleAudioFocus)
     toast(t('setting_play_handle_audio_focus_tip'))
   }
 

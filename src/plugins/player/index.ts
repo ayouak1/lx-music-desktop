@@ -1,6 +1,6 @@
 import TrackPlayer, { IOSCategory } from 'react-native-track-player'
 import settingState from '@/store/setting/state'
-import { updateOptions, setVolume, setPlaybackRate, setAudioEffectMode, migratePlayerCache } from './utils'
+import { updateOptions, setVolume, setPlaybackRate, setAudioEffectMode, setMixWithOthers, migratePlayerCache } from './utils'
 
 // const listenEvent = () => {
 //   TrackPlayer.addEventListener('playback-error', err => {
@@ -28,6 +28,7 @@ const initial = async({ volume, playRate, cacheSize, isHandleAudioFocus, isEnabl
   global.lx.playerStatus.isIniting = true
   console.log('Cache Size', cacheSize * 1024)
   await migratePlayerCache()
+  await setMixWithOthers(!isHandleAudioFocus)
   await TrackPlayer.setupPlayer({
     maxCacheSize: cacheSize * 1024,
     maxBuffer: 1000,

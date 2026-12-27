@@ -185,6 +185,11 @@ export const setAudioEffectMode = async(mode: string) => {
       NativeModules.TrackPlayerModule?.setAudioEffectMode?.(mode))
   } catch {}
 }
+export const setMixWithOthers = async(mix: boolean) => {
+  try {
+    await NativeModules.AudioEffectModule?.setMixWithOthers?.(mix)
+  } catch {}
+}
 export const getAudioEffectDiagnostics = async(): Promise<{
   mode: number
   tapAttached: number

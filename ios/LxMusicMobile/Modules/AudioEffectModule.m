@@ -18,6 +18,7 @@ typedef NS_ENUM(int, LxEffectMode) {
 };
 
 static atomic_int g_effectMode = LxEffectOff;
+static atomic_bool g_mixWithOthers = false;
 static atomic_int g_tapAttachedCount = 0;
 static atomic_int g_tapPreparedCount = 0;
 static atomic_long g_tapProcessCount = 0;
@@ -588,6 +589,15 @@ static void attachAudioTapToItem(AVPlayerItem *item) {
     Method q1 = class_getInstanceMethod(qCls, @selector(insertItem:afterItem:));
     Method q2 = class_getInstanceMethod(qCls, @selector(lx_insertItem:afterItem:));
     if (q1 && q2) method_exchangeImplementations(q1, q2);
+
+    Class sCls = [AVAudioSession class];
+    Method s1 = class_getInstanceMethod(sCls, @selector(setCategory:withOptions:error:));
+    Method s2 = class_getInstanceMethod(sCls, @selector(lx_setCategory:withOptions:error:));
+    if (s1 && s2) method_exchangeImplementations(s1, s2);
+
+    Method sm1 = class_getInstanceMethod(sCls, @selector(setCategory:mode:options:error:));
+    Method sm2 = class_getInstanceMethod(sCls, @selector(lx_setCategory:mode:options:error:));
+    if (sm1 && sm2) method_exchangeImplementations(sm1, sm2);
   });
 }
 
@@ -622,6 +632,24 @@ static void attachAudioTapToItem(AVPlayerItem *item) {
 
 @end
 
+@implementation AVAudioSession (LxMixWithOthers)
+
+- (BOOL)lx_setCategory:(AVAudioSessionCategory)category withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)outError {
+  if (atomic_load(&g_mixWithOthers) && [category isEqualToString:AVAudioSessionCategoryPlayback]) {
+    options |= AVAudioSessionCategoryOptionMixWithOthers;
+  }
+  return [self lx_setCategory:category withOptions:options error:outError];
+}
+
+- (BOOL)lx_setCategory:(AVAudioSessionCategory)category mode:(AVAudioSessionMode)mode options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError {
+  if (atomic_load(&g_mixWithOthers) && [category isEqualToString:AVAudioSessionCategoryPlayback]) {
+    options |= AVAudioSessionCategoryOptionMixWithOthers;
+  }
+  return [self lx_setCategory:category mode:mode options:options error:outError];
+}
+
+@end
+
 @implementation AudioEffectModule
 
 RCT_EXPORT_MODULE(AudioEffectModule);
@@ -642,6 +670,18 @@ RCT_EXPORT_METHOD(setAudioEffectMode:(NSString *)mode
   else if ([mode isEqualToString:@"live"]) m = LxEffectLive;
   atomic_store(&g_effectMode, (int)m);
   if (resolve) resolve(@(YES));
+}
+
+RCT_EXPORT_METHOD(setMixWithOthers:(BOOL)mix
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  atomic_store(&g_mixWithOthers, mix);
+  AVAudioSession *session = [AVAudioSession sharedInstance];
+  AVAudioSessionCategoryOptions opts = mix ? AVAudioSessionCategoryOptionMixWithOthers : 0;
+  NSError *err = nil;
+  [session setCategory:AVAudioSessionCategoryPlayback withOptions:opts error:&err];
+  [session setActive:YES error:nil];
+  if (resolve) resolve(@(err == nil));
 }
 
 RCT_EXPORT_METHOD(getDiagnostics:(RCTPromiseResolveBlock)resolve
