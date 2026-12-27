@@ -72,7 +72,7 @@ const styles = createStyle({
     alignItems: 'center',
 
     // backgroundColor: '#ccc',
-    shadowOpacity: 1,
+    shadowOpacity: 0,
     textShadowRadius: 1,
   },
 })

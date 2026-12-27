@@ -74,8 +74,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
 
     // backgroundColor: '#ccc',
-    shadowOpacity: 1,
-    textShadowRadius: 1,
+    shadowOpacity: 0,
     // marginLeft: 10,
   },
 })
