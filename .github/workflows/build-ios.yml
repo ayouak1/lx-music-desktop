@@ -9,7 +9,7 @@ on:
 jobs:
   build-ipa:
     name: Build iOS unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Check out git repository
         uses: actions/checkout@v4
