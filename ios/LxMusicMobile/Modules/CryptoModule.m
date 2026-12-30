@@ -1,4 +1,5 @@
 #import "CryptoModule.h"
+#import <CommonCrypto/CommonDigest.h>
 #include <stddef.h>
 
 // lxcore-crypto C ABI（见 rust/lxcore/lxcore-crypto/src/ffi.rs）：
@@ -107,6 +108,24 @@ RCT_EXPORT_METHOD(generateRsaKey:(RCTPromiseResolveBlock)resolve
   } else {
     reject(@"keygen_failed", @"RSA key generation failed", nil);
   }
+}
+
+RCT_EXPORT_METHOD(sha1:(NSString *)text
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+{
+  if (text == nil) {
+    resolve(@"");
+    return;
+  }
+  NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+  uint8_t digest[CC_SHA1_DIGEST_LENGTH];
+  CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
+  NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA1_DIGEST_LENGTH * 2];
+  for (int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
+    [hex appendFormat:@"%02x", digest[i]];
+  }
+  resolve(hex);
 }
 
 @end
