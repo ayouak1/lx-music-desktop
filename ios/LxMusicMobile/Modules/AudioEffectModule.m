@@ -74,6 +74,7 @@ typedef struct {
   BiquadFilter bassShelf;
   BiquadFilter vocalPeak;
   BiquadFilter crispAir;
+  BiquadFilter stereoWarmth;
 } LxDspContext;
 
 static inline float mkClamp(float v) {
@@ -206,6 +207,7 @@ static void resetDspState(LxDspContext *ctx) {
   resetBiquadState(&ctx->bassShelf);
   resetBiquadState(&ctx->vocalPeak);
   resetBiquadState(&ctx->crispAir);
+  resetBiquadState(&ctx->stereoWarmth);
 }
 
 static void setupLengths(LxDspContext *ctx) {
@@ -259,49 +261,105 @@ static inline void processStereoSample(LxDspContext *ctx, int mode, float *ioL, 
   ctx->delayR[wIdx] = hpR;
 
   if (mode == LxEffect8D) {
+    // 同步 MoeKoeMusic-Mobile 升级版：8D 空间旋转 + 立体声 FDN 融合
     double theta = ctx->panPhase;
     ctx->panPhase += phaseInc;
     if (ctx->panPhase >= 2.0 * M_PI) ctx->panPhase -= 2.0 * M_PI;
 
     float azSin = (float)sin(theta);
-    float azCos = (float)cos(theta);
 
-    float mid = (l + r) * 0.7071f;
-    float side = (l - r) * 0.7071f;
-    float srcL = mid + side * 0.55f;
-    float srcR = mid - side * 0.55f;
+    float mid = (l + r) * 0.5f;
+    float side = (l - r) * 0.5f;
+    float wideL = mid + side * 1.40f;
+    float wideR = mid - side * 1.40f;
 
     int iw = ctx->itdWriteIdx;
-    ctx->itdBufL[iw] = srcL;
-    ctx->itdBufR[iw] = srcR;
+    ctx->itdBufL[iw] = wideL;
+    ctx->itdBufR[iw] = wideR;
 
-    float itdL = azSin > 0.0f ? azSin * maxItdSamples : 0.0f;
-    float itdR = azSin < 0.0f ? -azSin * maxItdSamples : 0.0f;
+    float itdMax = (float)(sr * 0.00045);
+    float itdL = azSin > 0.0f ? azSin * itdMax : 0.0f;
+    float itdR = azSin < 0.0f ? -azSin * itdMax : 0.0f;
     float earL = mkReadFracDelay(ctx->itdBufL, iw, itdL);
     float earR = mkReadFracDelay(ctx->itdBufR, iw, itdR);
     ctx->itdWriteIdx = (iw + 1) & ITD_BUF_MASK;
 
     float angle = (azSin + 1.0f) * (float)(M_PI * 0.25);
-    float gL = 0.26f + 0.86f * cosf(angle);
-    float gR = 0.26f + 0.86f * sinf(angle);
+    float gL = 0.42f + 0.64f * cosf(angle);
+    float gR = 0.42f + 0.64f * sinf(angle);
 
-    float alphaL = 0.96f - 0.46f * (azSin > 0.0f ? azSin : 0.0f);
-    float alphaR = 0.96f - 0.46f * (-azSin > 0.0f ? -azSin : 0.0f);
+    float alphaL = 0.97f - 0.29f * (azSin > 0.0f ? azSin : 0.0f);
+    float alphaR = 0.97f - 0.29f * (-azSin > 0.0f ? -azSin : 0.0f);
     ctx->headShadowL += alphaL * (earL - ctx->headShadowL);
     ctx->headShadowR += alphaR * (earR - ctx->headShadowR);
 
-    float backAmt = -azCos > 0.0f ? -azCos : 0.0f;
-    int rIdx1 = (wIdx - d1 + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
-    int rIdx2 = (wIdx - d2 + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
-    float revGain = 0.11f + 0.09f * backAmt;
-    float wetL = revGain * (0.6f * ctx->delayR[rIdx1] + 0.4f * ctx->delayL[rIdx2]);
-    float wetR = revGain * (0.6f * ctx->delayL[rIdx1] + 0.4f * ctx->delayR[rIdx2]);
+    float dryL = ctx->headShadowL * gL * 0.92f;
+    float dryR = ctx->headShadowR * gR * 0.92f;
 
-    l = ctx->headShadowL * gL * 0.9f + wetL;
-    r = ctx->headShadowR * gR * 0.9f + wetR;
-    applyBiquad(&ctx->crispAir, l, r);
-    l = mkSoftLimit(ctx->crispAir.procL);
-    r = mkSoftLimit(ctx->crispAir.procR);
+    int e1L = (wIdx - er1L + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+    int e1R = (wIdx - er1R + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+    int e2L = (wIdx - er2L + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+    int e2R = (wIdx - er2R + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+    int e3L = (wIdx - er3L + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+    int e3R = (wIdx - er3R + REVERB_BUF_SIZE) & REVERB_BUF_MASK;
+
+    float dl = ctx->delayL[e1L];
+    for (int s = 0; s < 2; s++) {
+      int ai = ctx->apIdxL[s];
+      float bufOut = ctx->apBufL[s][ai];
+      float apIn = dl + 0.52f * bufOut;
+      ctx->apBufL[s][ai] = mkClamp(apIn);
+      dl = bufOut - 0.52f * apIn;
+      int nextAi = ai + 1;
+      ctx->apIdxL[s] = nextAi >= ctx->apLenL[s] ? 0 : nextAi;
+    }
+    float dr = ctx->delayR[e1R];
+    for (int s = 0; s < 2; s++) {
+      int ai = ctx->apIdxR[s];
+      float bufOut = ctx->apBufR[s][ai];
+      float apIn = dr + 0.52f * bufOut;
+      ctx->apBufR[s][ai] = mkClamp(apIn);
+      dr = bufOut - 0.52f * apIn;
+      int nextAi = ai + 1;
+      ctx->apIdxR[s] = nextAi >= ctx->apLenR[s] ? 0 : nextAi;
+    }
+
+    float erL = 0.50f * dl - 0.36f * ctx->delayR[e2L] + 0.24f * ctx->delayL[e3L];
+    float erR = 0.50f * dr + 0.36f * ctx->delayL[e2R] - 0.24f * ctx->delayR[e3R];
+
+    float f0 = ctx->fdnBuf[0][ctx->fdnIdx[0]];
+    float f1 = ctx->fdnBuf[1][ctx->fdnIdx[1]];
+    float f2 = ctx->fdnBuf[2][ctx->fdnIdx[2]];
+    float f3 = ctx->fdnBuf[3][ctx->fdnIdx[3]];
+    ctx->fdnLp[0] += 0.74f * (f0 - ctx->fdnLp[0]); f0 = ctx->fdnLp[0];
+    ctx->fdnLp[1] += 0.74f * (f1 - ctx->fdnLp[1]); f1 = ctx->fdnLp[1];
+    ctx->fdnLp[2] += 0.74f * (f2 - ctx->fdnLp[2]); f2 = ctx->fdnLp[2];
+    ctx->fdnLp[3] += 0.74f * (f3 - ctx->fdnLp[3]); f3 = ctx->fdnLp[3];
+
+    float hGain = 0.425f;
+    float t0 = (f0 + f1 + f2 + f3) * hGain;
+    float t1 = (f0 - f1 + f2 - f3) * hGain;
+    float t2 = (f0 + f1 - f2 - f3) * hGain;
+    float t3 = (f0 - f1 - f2 + f3) * hGain;
+
+    ctx->fdnBuf[0][ctx->fdnIdx[0]] = mkClamp(t0 + dl * 0.58f);
+    ctx->fdnBuf[1][ctx->fdnIdx[1]] = mkClamp(t1 + dr * 0.58f);
+    ctx->fdnBuf[2][ctx->fdnIdx[2]] = mkClamp(t2 - dl * 0.58f);
+    ctx->fdnBuf[3][ctx->fdnIdx[3]] = mkClamp(t3 + dr * 0.58f);
+    for (int k = 0; k < 4; k++) {
+      int nextIdx = ctx->fdnIdx[k] + 1;
+      ctx->fdnIdx[k] = nextIdx >= ctx->fdnLen[k] ? 0 : nextIdx;
+    }
+
+    float tailL = 0.45f * (f0 - f2) + 0.26f * (f1 + f3);
+    float tailR = 0.45f * (f1 + f3) - 0.26f * (f0 - f2);
+    float wetL = erL * 0.34f + tailL * 0.62f;
+    float wetR = erR * 0.34f + tailR * 0.62f;
+
+    applyBiquad(&ctx->stereoWarmth, dryL + wetL, dryR + wetR);
+    applyBiquad(&ctx->crispAir, ctx->stereoWarmth.procL, ctx->stereoWarmth.procR);
+    l = mkUnityLimit(ctx->crispAir.procL * 1.02f);
+    r = mkUnityLimit(ctx->crispAir.procR * 1.02f);
   } else if (mode == LxEffect3D) {
     float mid = (l + r) * 0.5f;
     float side = (l - r) * 0.5f;
@@ -377,15 +435,16 @@ static inline void processStereoSample(LxDspContext *ctx, int mode, float *ioL, 
 
     float mid = (l + r) * 0.5f;
     float side = (l - r) * 0.5f;
-    float dryL = mid + side * 1.5f;
-    float dryR = mid - side * 1.5f;
+    float dryL = mid + side * 1.62f;
+    float dryR = mid - side * 1.62f;
 
-    float wetL = erL * 0.42f + tailL * 0.8f;
-    float wetR = erR * 0.42f + tailR * 0.8f;
+    float wetL = erL * 0.46f + tailL * 0.85f;
+    float wetR = erR * 0.46f + tailR * 0.85f;
 
-    applyBiquad(&ctx->crispAir, dryL + wetL, dryR + wetR);
-    l = mkUnityLimit(ctx->crispAir.procL * 0.96f);
-    r = mkUnityLimit(ctx->crispAir.procR * 0.96f);
+    applyBiquad(&ctx->stereoWarmth, dryL + wetL, dryR + wetR);
+    applyBiquad(&ctx->crispAir, ctx->stereoWarmth.procL, ctx->stereoWarmth.procR);
+    l = mkUnityLimit(ctx->crispAir.procL * 1.04f);
+    r = mkUnityLimit(ctx->crispAir.procR * 1.04f);
   } else if (mode == LxEffectBass) {
     applyBiquad(&ctx->bassShelf, l * 0.76f, r * 0.76f);
     l = mkClamp(ctx->bassShelf.procL);
@@ -435,7 +494,8 @@ static void tapPrepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const
   setupLengths(ctx);
   initLowShelf(&ctx->bassShelf, ctx->sampleRate, 135.0, 7.0);
   initPeaking(&ctx->vocalPeak, ctx->sampleRate, 2400.0, 0.9, 5.5);
-  initHighShelf(&ctx->crispAir, ctx->sampleRate, 6000.0, 3.0);
+  initHighShelf(&ctx->crispAir, ctx->sampleRate, 6000.0, 3.5);
+  initLowShelf(&ctx->stereoWarmth, ctx->sampleRate, 115.0, 2.6);
   resetDspState(ctx);
 }
 
